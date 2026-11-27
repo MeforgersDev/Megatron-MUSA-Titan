@@ -297,11 +297,12 @@ def test_patch_after_import_slime_installs_weight_update_hooks(slime_musa, monke
     )
 
     slime_musa.patch_after_import_slime()
+    slime_musa.patch_after_import_slime()
 
     assert imported == ["slime.backends.megatron_utils.update_weight.update_weight_from_distributed"]
     assert slime_musa.slime_path == "/test/slime"
     assert slime_musa.megatron_patch == "/test/megatron"
-    assert sys.path[:2] == ["/test/megatron", "/test/slime"]
+    assert sys.path == ["/test/megatron", "/test/slime", "/existing"]
     assert slime_musa.slime_update_weight_module is fake_update
     assert fake_update.connect_rollout_engines_from_distributed is slime_musa.patched_connect_rollout_engines_from_distributed
     assert fake_update.update_weights_from_distributed is slime_musa.patched_slime_update_weights_from_distributed

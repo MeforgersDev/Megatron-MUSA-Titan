@@ -25,6 +25,7 @@ __all__ = [
 ]
 
 _PATCHING = False
+_PATCHED = False
 slime_path = ""
 megatron_patch = ""
 slime_update_weight_module = None
@@ -138,9 +139,9 @@ def patched_slime_update_weights_from_distributed(
 
 
 def patch_after_import_slime() -> None:
-    """Install the MUSA weight-update hooks into Slime's imported modules."""
-    global _PATCHING, slime_path, megatron_patch, slime_update_weight_module
-    if slime_update_weight_module is not None or _PATCHING:
+    """Install the MUSA patches for Slime."""
+    global _PATCHING, _PATCHED, slime_path, megatron_patch
+    if _PATCHED or _PATCHING:
         return
     _PATCHING = True
     try:
@@ -154,48 +155,56 @@ def patch_after_import_slime() -> None:
         sys.path.insert(0, slime_path)
         sys.path.insert(0, megatron_patch)
 
-        update_weight_module = import_module(
-            "slime.backends.megatron_utils.update_weight.update_weight_from_distributed"
-        )
-
-        # update_weight_from_tensor imports these functions by name, so update any
-        # aliases that were bound before this patch ran.
-        tensor_module = sys.modules.get(
-            "slime.backends.megatron_utils.update_weight.update_weight_from_tensor"
-        )
-        replacements = (
-            (
-                "connect_rollout_engines_from_distributed",
-                patched_connect_rollout_engines_from_distributed,
-                "Use MUSA/MCCL process groups and heterogeneous engine rank offsets for Slime weight updates.",
-            ),
-            (
-                "update_weights_from_distributed",
-                patched_slime_update_weights_from_distributed,
-                "Transfer Slime weights through Titan's configured MUSA transport modes.",
-            ),
-        )
-        for name, replacement, reason in replacements:
-            replace_attr(
-                update_weight_module,
-                name,
-                replacement,
-                reason=reason,
-                authored=_SLIME_AUTHORED,
-                commits={"slime": _SLIME_COMMIT},
-                upstream_path=(
-                    "slime.backends.megatron_utils.update_weight.update_weight_from_distributed."
-                    f"{name}"
-                ),
-                current_path="musa_titan/rl/slime_musa/__init__.py",
-                aliases=(tensor_module,) if tensor_module is not None else (),
-                commit_branch_verified=True,
-            )
-        # Publish the module only after every replacement has succeeded.  A
-        # failed second replacement must leave the bootstrap retryable.
-        slime_update_weight_module = update_weight_module
+        _patch_slime_weight_update()
+        _PATCHED = True
     finally:
         _PATCHING = False
+
+
+def _patch_slime_weight_update() -> None:
+    global slime_update_weight_module
+    if slime_update_weight_module is not None:
+        return
+
+    update_weight_module = import_module(
+        "slime.backends.megatron_utils.update_weight.update_weight_from_distributed"
+    )
+
+    # update_weight_from_tensor imports these functions by name, so update any
+    # aliases that were bound before this patch ran.
+    tensor_module = sys.modules.get(
+        "slime.backends.megatron_utils.update_weight.update_weight_from_tensor"
+    )
+    replacements = (
+        (
+            "connect_rollout_engines_from_distributed",
+            patched_connect_rollout_engines_from_distributed,
+            "Use MUSA/MCCL process groups and heterogeneous engine rank offsets for Slime weight updates.",
+        ),
+        (
+            "update_weights_from_distributed",
+            patched_slime_update_weights_from_distributed,
+            "Transfer Slime weights through Titan's configured MUSA transport modes.",
+        ),
+    )
+    for name, replacement, reason in replacements:
+        replace_attr(
+            update_weight_module,
+            name,
+            replacement,
+            reason=reason,
+            authored=_SLIME_AUTHORED,
+            commits={"slime": _SLIME_COMMIT},
+            upstream_path=(
+                "slime.backends.megatron_utils.update_weight.update_weight_from_distributed."
+                f"{name}"
+            ),
+            current_path="musa_titan/rl/slime_musa/__init__.py",
+            aliases=(tensor_module,) if tensor_module is not None else (),
+            commit_branch_verified=True,
+        )
+    # Publish the module only after every replacement succeeds so failures can be retried.
+    slime_update_weight_module = update_weight_module
 
 
 if __name__ == "__main__":
