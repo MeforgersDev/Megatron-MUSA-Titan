@@ -17,16 +17,16 @@ if [[ -f "${SCRIPT_DIR}/set_env.sh" ]]; then
    source "${SCRIPT_DIR}/set_env.sh"
 fi
 
-: "${MILES_PATH:?Set MILES_PATH or create examples/rl/miles/set_env.sh}"
-: "${MUSA_TITAN_PATH:?Set MUSA_TITAN_PATH or create examples/rl/miles/set_env.sh}"
-: "${MEGATRON_PATH:?Set MEGATRON_PATH or create examples/rl/miles/set_env.sh}"
-: "${HF_CHECKPOINT:?Set HF_CHECKPOINT or create examples/rl/miles/set_env.sh}"
-: "${REF_LOAD:?Set REF_LOAD or create examples/rl/miles/set_env.sh}"
-: "${SAVE_PATH:?Set SAVE_PATH or create examples/rl/miles/set_env.sh}"
-: "${DATASET_PATH:?Set DATASET_PATH or create examples/rl/miles/set_env.sh}"
-: "${MODEL_ARGS_SCRIPT:?Set MODEL_ARGS_SCRIPT or create examples/rl/miles/set_env.sh}"
-: "${RUNTIME_PYTHONPATH:?Set RUNTIME_PYTHONPATH or create examples/rl/miles/set_env.sh}"
-: "${RUNTIME_LD_LIBRARY_PATH:?Set RUNTIME_LD_LIBRARY_PATH or create examples/rl/miles/set_env.sh}"
+: "${MILES_PATH:?Set MILES_PATH or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${MUSA_TITAN_PATH:?Set MUSA_TITAN_PATH or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${MEGATRON_PATH:?Set MEGATRON_PATH or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${HF_CHECKPOINT:?Set HF_CHECKPOINT or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${REF_LOAD:?Set REF_LOAD or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${SAVE_PATH:?Set SAVE_PATH or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${DATASET_PATH:?Set DATASET_PATH or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${MODEL_ARGS_SCRIPT:?Set MODEL_ARGS_SCRIPT or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${RUNTIME_PYTHONPATH:?Set RUNTIME_PYTHONPATH or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${RUNTIME_LD_LIBRARY_PATH:?Set RUNTIME_LD_LIBRARY_PATH or configure ${SCRIPT_DIR}/set_env.sh}"
 
 export PYTHONUNBUFFERED=1
 

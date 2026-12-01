@@ -1,71 +1,81 @@
 #!/bin/bash
 
+# Qwen3-30B-A3B 16K Slime post-training launcher.
+# This launcher uses the same topology as the Miles 16K launcher:
+#   actor:   1 node / 8 GPUs, TP=1, PP=2, EP=4
+#   rollout: 16 GPUs, four 4-GPU engines, EP=4, DP=4 per engine
+#   batch:    64 prompts x 8 samples = 512 samples per rollout step
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 if [[ -f "${SCRIPT_DIR}/set_env.sh" ]]; then
    # shellcheck disable=SC1091
    source "${SCRIPT_DIR}/set_env.sh"
 fi
 
-: "${MILES_PATH:?Set MILES_PATH or create examples/rl/miles/set_env.sh}"
-: "${MUSA_TITAN_PATH:?Set MUSA_TITAN_PATH or create examples/rl/miles/set_env.sh}"
-: "${MEGATRON_PATH:?Set MEGATRON_PATH or create examples/rl/miles/set_env.sh}"
-: "${HF_CHECKPOINT:?Set HF_CHECKPOINT or create examples/rl/miles/set_env.sh}"
-: "${REF_LOAD:?Set REF_LOAD or create examples/rl/miles/set_env.sh}"
-: "${SAVE_PATH:?Set SAVE_PATH or create examples/rl/miles/set_env.sh}"
-: "${DATASET_PATH:?Set DATASET_PATH or create examples/rl/miles/set_env.sh}"
-: "${MODEL_ARGS_SCRIPT:?Set MODEL_ARGS_SCRIPT or create examples/rl/miles/set_env.sh}"
-: "${RUNTIME_PYTHONPATH:?Set RUNTIME_PYTHONPATH or create examples/rl/miles/set_env.sh}"
-: "${RUNTIME_LD_LIBRARY_PATH:?Set RUNTIME_LD_LIBRARY_PATH or create examples/rl/miles/set_env.sh}"
+: "${MUSA_TITAN_PATH:?Set MUSA_TITAN_PATH or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${SLIME_PATH:?Set SLIME_PATH or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${MEGATRON_PATH:?Set MEGATRON_PATH or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${SLIME_MODEL_ARGS_SCRIPT:?Set SLIME_MODEL_ARGS_SCRIPT or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${HF_CHECKPOINT:?Set HF_CHECKPOINT or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${REF_LOAD:?Set REF_LOAD or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${SAVE_PATH:?Set SAVE_PATH or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${DATASET_PATH:?Set DATASET_PATH or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${RUNTIME_PYTHONPATH:?Set RUNTIME_PYTHONPATH or configure ${SCRIPT_DIR}/set_env.sh}"
+: "${RUNTIME_LD_LIBRARY_PATH:?Set RUNTIME_LD_LIBRARY_PATH or configure ${SCRIPT_DIR}/set_env.sh}"
 
 export PYTHONUNBUFFERED=1
+# shellcheck disable=SC1090
+source "$SLIME_MODEL_ARGS_SCRIPT"
 
-MODEL_ARGS_LINE="$(python3 "$MODEL_ARGS_SCRIPT" qwen3-30B-A3B)" || exit 1
-read -r -a MODEL_ARGS <<< "$MODEL_ARGS_LINE"
-
-MAX_CONCURRENT_ROLLOUTS=32
+MAX_CONCURRENT_ROLLOUTS=128
 
 CKPT_ARGS=(
    --hf-checkpoint "$HF_CHECKPOINT"
    --ref-load "$REF_LOAD"
    --load "$REF_LOAD"
    --save "$SAVE_PATH"
-   --save-interval 500
-   #--megatron-to-hf-mode bridge
+   --save-interval 100
+   # --megatron-to-hf-mode bridge
 )
 
-train_files=$DATASET_PATH/amt_math17k_d_qweninstruct.parquet
+train_files="$DATASET_PATH/amt_math17k_d_qweninstruct.parquet"
+test_files="$DATASET_PATH/aime_2025.parquet"
+
+MAX_RESPONSE_LEN=16384
 
 ROLLOUT_ARGS=(
-   --prompt-data $train_files
+   --prompt-data "$train_files"
    --input-key prompt
    --label-key reward_model
    --apply-chat-template
    --rollout-shuffle
    --rm-type math
    --start-rollout-id 0
-   --num-rollout 100
-   --rollout-batch-size 16
+   --num-rollout 300
+   --rollout-batch-size 64
    --n-samples-per-prompt 8
    --rollout-max-prompt-len 1024
-   --rollout-max-response-len 128
-   #--global-batch-size 32
+   --rollout-max-response-len "$MAX_RESPONSE_LEN"
+   # 64 prompts x 8 samples = 512 samples; num-steps-per-rollout=1.
+   # Keep this commented like the Miles launcher; Slime derives 512 here.
+   # --global-batch-size 512
    --num-steps-per-rollout 1
    --balance-data
-
    --rollout-temperature 1
-   --rollout-top-p 1 # Omitting this uses torch.multinomial, which has precision issues.
-   #--rollout-top-k 100
+   # Keep top-p=1 explicit to avoid the torch.multinomial path.
+   --rollout-top-p 1
 )
 
-test_files=$DATASET_PATH/aime_2025.parquet
+TENSORBOARD_LOGS_PATH="$SCRIPT_DIR/logs/tensorboard"
 EVAL_ARGS=(
    --eval-interval 5
-   --eval-prompt-data $test_files
+   --eval-prompt-data aime_2024 "$DATASET_PATH/aime_2024.parquet" aime_2025 "$DATASET_PATH/aime_2025.parquet"
    --n-samples-per-eval-prompt 8
-   --eval-max-response-len 4096
+   --eval-max-response-len "$MAX_RESPONSE_LEN"
    --eval-temperature 0.6
    --eval-top-p 0.95
    --log-passrate
+   --tensorboard-dir "$TENSORBOARD_LOGS_PATH"
    --seed 0
 )
 
@@ -87,14 +97,13 @@ PERF_ARGS=(
 
    --micro-batch-size 1
    --use-dynamic-batch-size
-   --max-tokens-per-gpu 5120 # $((8192 * 4 + 1024))
+   --max-tokens-per-gpu 5120
    --log-probs-chunk-size 4096
    --calculate-per-token-loss
    --use-tis
 
    --moe-token-dispatcher-type alltoall
    --moe-router-dtype fp32
-
 )
 
 GRPO_ARGS=(
@@ -102,7 +111,6 @@ GRPO_ARGS=(
    --kl-loss-coef 0.00
    --kl-loss-type low_var_kl
    --entropy-coef 0.00
-   --observe-training-entropy
    --eps-clip 0.0
    --eps-clip-high 0.0
 )
@@ -117,52 +125,41 @@ OPTIMIZER_ARGS=(
    --adam-beta2 0.999
 )
 
+SESSION_ID="slime_qwen3-30B-A3B_16k"
+
 SGLANG_ARGS=(
    --sglang-device musa
    --sglang-mem-fraction-static 0.7
+   # Rollout: 16 GPUs / 4 GPUs per engine = 4 engines; EP=4, DP=4.
    --rollout-num-gpus-per-engine 4
-   # --sglang-tp-size 8
    --sglang-ep-size 4
-   # --sglang-dp-size 1
    --sglang-dp-size 4
    --sglang-moe-dense-tp-size 1
    --sglang-enable-dp-attention
    --sglang-enable-dp-lm-head
-
    --sglang-attention-backend fa3
-   #--sglang-moe-runner-backend deep_gemm
-   --sglang-cuda-graph-max-bs $MAX_CONCURRENT_ROLLOUTS
-   # MUSA graph capture for eight batch sizes is prohibitively slow during startup.
-   # --sglang-disable-cuda-graph
-   # --sglang-pp-size 8
-   #--partial-rollout
-   # --disable-overlap-schedule
-   # --sglang-skip-tokenizer-init
-   --no-sglang-record-nolora-graph
+   --sglang-cuda-graph-max-bs "$MAX_CONCURRENT_ROLLOUTS"
    --sglang-disable-overlap-schedule
-   # --sglang-disable-custom-all-reduce
    --sglang-disable-piecewise-cuda-graph
-
-   --sglang-server-concurrency $MAX_CONCURRENT_ROLLOUTS
-   --sglang-max-running-requests $MAX_CONCURRENT_ROLLOUTS
-   # --skip-eval-before-train # Skip evaluation at step 0.
+   --sglang-server-concurrency "$MAX_CONCURRENT_ROLLOUTS"
+   --sglang-max-running-requests "$MAX_CONCURRENT_ROLLOUTS"
+   # --skip-eval-before-train
+   --rollout-session-id "$SESSION_ID"
 )
 
 MISC_ARGS=(
-   # default dropout in megatron is 0.1
    --attention-dropout 0.0
    --hidden-dropout 0.0
-   # should be good for model performance
    --accumulate-allreduce-grads-in-fp32
    --attention-softmax-in-fp32
-   # need to comment this when using model with MLA
    --attention-backend flash
 )
 
 export no_proxy="127.0.0.1"
 
+# Use absolute paths so the launcher can be started from any working directory.
 runtime_env_template="${SCRIPT_DIR}/runtime_env.yaml"
-runtime_env="$(mktemp "${TMPDIR:-/tmp}/miles-runtime-env.XXXXXX.yaml")"
+runtime_env="$(mktemp "${TMPDIR:-/tmp}/slime-runtime-env.XXXXXX.yaml")"
 trap 'rm -f "$runtime_env"' EXIT
 python3 - "$runtime_env_template" "$runtime_env" <<'PY'
 import os
@@ -189,8 +186,8 @@ fi
 RAY_DASHBOARD_PORT="${RAY_DASHBOARD_PORT:-8972}"
 LOG_DIR="${SCRIPT_DIR}/logs"
 mkdir -p "$LOG_DIR"
-LOG_FILE="${LOG_DIR}/miles_demo_qwen3-30B-A3B.log"
-JOB_ID="miles_demo_qwen3-30B-A3B_$(date +%Y%m%d-%H%M%S)"
+LOG_FILE="${LOG_DIR}/${SESSION_ID}.log"
+JOB_ID="${SESSION_ID}_$(date +%Y%m%d-%H%M%S)"
 
 RAY_ADDRESS="http://${HEAD_IP}:${RAY_DASHBOARD_PORT}" ray job submit \
    --runtime-env="$runtime_env" \
@@ -210,7 +207,6 @@ RAY_ADDRESS="http://${HEAD_IP}:${RAY_DASHBOARD_PORT}" ray job submit \
    "${SGLANG_ARGS[@]}" \
    "${MISC_ARGS[@]}"
 
-# The Ray CLI may output ANSI color codes; strip them before writing a plain log file
-# to avoid characters such as ^[[36m.
+# Strip ANSI color control codes from the Ray log before writing it to disk.
 RAY_ADDRESS="http://${HEAD_IP}:${RAY_DASHBOARD_PORT}" ray job logs "$JOB_ID" -f 2>&1 \
    | sed -u -E 's/\x1B\[[0-9;?]*[ -/]*[@-~]//g' > "$LOG_FILE"
