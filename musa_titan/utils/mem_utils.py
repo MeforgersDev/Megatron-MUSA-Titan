@@ -19,8 +19,10 @@ class MemMonitor:
         self.memory_reserved_before = torch.musa.memory_reserved()
         self.max_memory_allocated_before = torch.musa.max_memory_allocated()
         self.max_memory_reserved_before = torch.musa.max_memory_reserved() 
+        self.gmi_memory_before = get_current_gpu_gmi_usage()
         str_tabs = "    " * (MemMonitor.depth - 1)
         print(str_tabs + self.tensor_name + " start:")
+        print(str_tabs + "  GMI memory before(MiB):", self.gmi_memory_before)
         
         if not self.only_print_allocated_diff:
             print(str_tabs + "  memory allocated before(MB):", self.memory_allocated_before/(1024*1024))
@@ -36,8 +38,15 @@ class MemMonitor:
         memory_reserved_after = torch.musa.memory_reserved()
         max_memory_allocated_after = torch.musa.max_memory_allocated()
         max_memory_reserved_after = torch.musa.max_memory_reserved()
+        gmi_memory_after = get_current_gpu_gmi_usage()
         str_tabs = "    " * (MemMonitor.depth - 1)
         print(str_tabs + self.tensor_name + " end.")
+        print(str_tabs + "  GMI memory after(MiB):", gmi_memory_after)
+        if self.gmi_memory_before is not None and gmi_memory_after is not None:
+            gmi_memory_diff = gmi_memory_after - self.gmi_memory_before
+        else:
+            gmi_memory_diff = None
+        print(str_tabs + "  GMI memory diff(MiB):", gmi_memory_diff)
         if self.only_print_allocated_diff:
             print(str_tabs + "  memory allocated after(MB):", memory_allocated_after/(1024*1024))
             print(str_tabs + "   memory allocated diff(MB):", (memory_allocated_after - self.memory_allocated_before)/(1024*1024))
@@ -329,15 +338,8 @@ def get_max_gpu0_to_7_mem_usage():
     matches = pattern.findall(output)
 
     if not matches:
-        result = subprocess.run(["bash", "-c", "zjlab-gmi"], capture_output=True, text=True)
-        output = result.stdout
-        # 匹配所有 “数字MiB(” 模式
-        pattern = re.compile(r"(\d+)MiB\(")
-        matches = pattern.findall(output)
-        
-        if not matches:
-            print("未找到任何显存使用量的匹配。")
-            return None, None
+        print("未找到任何显存使用量的匹配。")
+        return None, None
 
     # 转为浮点数
     usages = [float(x) for x in matches]
@@ -353,3 +355,44 @@ def get_max_gpu0_to_7_mem_usage():
     max_idx = usages.index(max_usage)  # GPU ID 假定与索引相同
 
     return max_idx, max_usage
+
+
+def get_current_gpu_gmi_usage():
+    """Return the current process's GPU memory usage reported by mthreads-gmi, in MiB."""
+    try:
+        if torch.distributed.is_available() and torch.distributed.is_initialized():
+            rank = torch.distributed.get_rank()
+            local_world_size = _get_current_local_world_size() or 8
+            local_gpu_idx = rank % local_world_size
+        else:
+            local_gpu_idx = int(torch.musa.current_device())
+    except Exception:
+        return None
+
+    # Translate the local device index back to the physical mthreads-gmi ID when
+    # the launcher masks or reorders visible devices.
+    for env_name in ("MUSA_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES"):
+        visible_devices = os.getenv(env_name)
+        if visible_devices is None:
+            continue
+        device_ids = [device.strip() for device in visible_devices.split(",") if device.strip()]
+        if 0 <= local_gpu_idx < len(device_ids) and device_ids[local_gpu_idx].isdigit():
+            gpu_id = int(device_ids[local_gpu_idx])
+        else:
+            gpu_id = local_gpu_idx
+        break
+    else:
+        gpu_id = local_gpu_idx
+
+    try:
+        result = subprocess.run(["mthreads-gmi"], capture_output=True, text=True)
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+
+    pattern = re.compile(r"(?m)^\s*(\d+)\s+.*?(\d+)MiB\(")
+    for match_gpu_id, usage in pattern.findall(result.stdout):
+        if int(match_gpu_id) == gpu_id:
+            return float(usage)
+    return None
