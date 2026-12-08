@@ -44,8 +44,13 @@ def bind_memory(numa_node):
         libnuma.numa_bitmask_free(mask)
 
     current = libnuma.numa_get_membind()
-    if not current or not libnuma.numa_bitmask_isbitset(current, numa_node):
+    if not current:
         raise RuntimeError(f"failed to bind memory policy to NUMA node {numa_node}")
+    try:
+        if not libnuma.numa_bitmask_isbitset(current, numa_node):
+            raise RuntimeError(f"failed to bind memory policy to NUMA node {numa_node}")
+    finally:
+        libnuma.numa_bitmask_free(current)
     return True
 
 
