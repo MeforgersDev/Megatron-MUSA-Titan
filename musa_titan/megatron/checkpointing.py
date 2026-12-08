@@ -23,8 +23,7 @@ def save_checkpoint(iteration, model, optimizer, opt_param_scheduler,
     from dlrover.trainer.torch.flash_checkpoint.megatron \
       import save_checkpoint as dlrover_save_checkpoint
   except Exception as e:
-    print(f"import flash_ckpt failed {str(e)}")
-    return
+    raise RuntimeError("Failed to import DLRover flash checkpoint save helpers") from e
 
   args = get_args()
   if args.use_distributed_optimizer and not args.no_save_optim:
@@ -45,8 +44,7 @@ def load_checkpoint(model, optimizer, opt_param_scheduler,
     from dlrover.trainer.torch.flash_checkpoint.megatron \
       import load_checkpoint as dlrover_load_checkpoint
   except Exception as e:
-    print(f"import flash_ckpt failed {str(e)}")
-    return 0, 0
+    raise RuntimeError("Failed to import DLRover flash checkpoint load helpers") from e
 
   i = 0
   args = get_args()
