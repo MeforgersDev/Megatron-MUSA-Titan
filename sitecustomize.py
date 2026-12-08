@@ -61,6 +61,9 @@ if (
         import musa_titan
 
         musa_titan.apply_rl_patch()
+    except Exception as error:
+        # sitecustomize otherwise reports ordinary exceptions and keeps running.
+        raise SystemExit("MUSA RL patch initialization failed") from error
     finally:
         os.environ.pop("MUSA_TITAN_RL_BOOTSTRAPPING", None)
         os.environ.pop("MILES_MUSA_PATCH_BOOTSTRAPPING", None)
