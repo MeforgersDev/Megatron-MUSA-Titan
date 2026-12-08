@@ -15,6 +15,19 @@ from .config import (
 from musa_titan.utils.patching import replace_attr
 from musa_titan.rl.common import _MILES_AUTHORED, _MILES_COMMIT
 
+def _validated_engine_gpu_counts(args, rollout_engines, engine_gpu_counts):
+    if engine_gpu_counts is None:
+        engine_gpu_counts = [args.rollout_num_gpus_per_engine] * len(rollout_engines)
+    if len(engine_gpu_counts) != len(rollout_engines):
+        raise ValueError(
+            f"engine_gpu_counts has {len(engine_gpu_counts)} entries for {len(rollout_engines)} engines."
+        )
+    if any(isinstance(count, bool) or not isinstance(count, int) or count <= 0
+           for count in engine_gpu_counts):
+        raise ValueError("Every rollout engine must have a positive integer GPU count")
+    return engine_gpu_counts
+
+
 def patched_connect_rollout_engines_from_distributed(
     args: Namespace,
     group_name: str,
@@ -22,11 +35,11 @@ def patched_connect_rollout_engines_from_distributed(
     engine_gpu_counts: Sequence[int] | None = None,
 ):
     """Create the MUSA weight-update group shared by training and rollout ranks."""
+    engine_gpu_counts = _validated_engine_gpu_counts(args, rollout_engines, engine_gpu_counts)
+
     import ray
     from miles.utils.distributed_utils import init_process_group
 
-    if engine_gpu_counts is None:
-        engine_gpu_counts = [args.rollout_num_gpus_per_engine] * len(rollout_engines)
     master_address = ray._private.services.get_node_ip_address()
     master_port = _get_update_weight_master_port(args, group_name)
     world_size = sum(engine_gpu_counts) + 1
@@ -99,6 +112,15 @@ def patched_connect_rollout_engines(
     from miles.backends.training_utils.parallel import get_parallel_state
 
     update_mode = _get_update_mode()
+    if self._is_source:
+        engine_gpu_counts = _validated_engine_gpu_counts(
+            self.args, rollout_engines, engine_gpu_counts
+        )
+        if getattr(self, "is_lora", False) and update_mode != "broadcast":
+            raise ValueError(
+                "LoRA weight synchronization only supports UPDATE_MODE=broadcast; "
+                f"got UPDATE_MODE={update_mode}."
+            )
     self.rollout_engines = rollout_engines
     self._connection_stale = False
     self.rollout_engine_lock = rollout_engine_lock
@@ -111,17 +133,6 @@ def patched_connect_rollout_engines(
     self._group_name = f"miles-pp_{pp_rank}"
     for group_name, process_group, engines in self._weight_update_connections:
         broadcast_mod.disconnect_rollout_engines_from_distributed(self.args, group_name, process_group, engines)
-    if engine_gpu_counts is None:
-        engine_gpu_counts = [self.args.rollout_num_gpus_per_engine] * len(rollout_engines)
-    if len(engine_gpu_counts) != len(rollout_engines):
-        raise ValueError(
-            f"engine_gpu_counts has {len(engine_gpu_counts)} entries for {len(rollout_engines)} engines."
-        )
-    if getattr(self, "is_lora", False) and update_mode != "broadcast":
-        raise ValueError(
-            "LoRA weight synchronization only supports UPDATE_MODE=broadcast; "
-            f"got UPDATE_MODE={update_mode}."
-        )
     split_engines = not getattr(self, "is_lora", False) and (
         update_mode in {"p2p-broadcast", "gloo-broadcast"}
         or (is_musa_enabled() and update_mode == "sync-broadcast")
