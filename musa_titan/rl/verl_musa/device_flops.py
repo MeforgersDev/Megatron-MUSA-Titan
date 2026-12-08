@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import wraps
 import logging
+import math
 import os
 
 from musa_titan.rl.common import _VERL_AUTHORED
@@ -44,8 +45,8 @@ def _install_device_flops_hook() -> None:
             logger.warning("Invalid MUSA_BF16_DENSE_TFLOPS=%r; using verl's device FLOPS lookup", value)
             return original_get_device_flops(unit=unit, device_name=device_name)
 
-        if peak_tflops <= 0:
-            logger.warning("MUSA_BF16_DENSE_TFLOPS must be positive, got %s; using verl's lookup", peak_tflops)
+        if not math.isfinite(peak_tflops) or peak_tflops <= 0:
+            logger.warning("MUSA_BF16_DENSE_TFLOPS must be finite and positive, got %s; using verl's lookup", peak_tflops)
             return original_get_device_flops(unit=unit, device_name=device_name)
         if unit not in unit_scale:
             raise ValueError(f"Unsupported FLOPS unit: {unit}")
