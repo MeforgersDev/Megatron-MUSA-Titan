@@ -5,6 +5,11 @@ import sys
 
 import numpy as np
 
+if __package__:
+    from .loss_alignment import common_iterations
+else:
+    from loss_alignment import common_iterations
+
 def mean_relative_error(y_true, y_pred):
     y_true = np.array(y_true)
     y_pred = np.array(y_pred)
@@ -190,14 +195,11 @@ if __name__ == "__main__":
     iterations1, losses1, tgs1, seq_load_balancing_losses1, grad_norms1 = parse_log_file(file1)
     iterations2, losses2, tgs2, seq_load_balancing_losses2, grad_norms2 = parse_log_file(file2)
 
-    align = min(len(iterations1), len(iterations2))
-    align = 8000
-    iterations1 = iterations1[:align]
-    iterations2 = iterations2[:align]
-    losses1 = losses1[:align]
-    losses2 = losses2[:align]
-    grad_norms1 = grad_norms1[:align]
-    grad_norms2 = grad_norms2[:align]
+    run1 = dict(zip(iterations1, zip(losses1, grad_norms1, tgs1)))
+    run2 = dict(zip(iterations2, zip(losses2, grad_norms2, tgs2)))
+    iterations1 = iterations2 = common_iterations(run1, run2, limit=8000)
+    losses1, grad_norms1, tgs1 = map(list, zip(*(run1[i] for i in iterations1)))
+    losses2, grad_norms2, tgs2 = map(list, zip(*(run2[i] for i in iterations2)))
 
 
     diff = [a - b for a, b in zip(losses1, losses2)]
@@ -214,10 +216,7 @@ if __name__ == "__main__":
 
     print(f'final prefix avg diff: {prefix_mre[-1]}')
 
-    if not iterations1 or not iterations2:
-        print("Error: No valid lm loss data found in one or both files")
-        sys.exit(1)
-    
+
     plot_loss_curves(iterations1, losses1, "exp",
                      iterations2, losses2, "base")
     
@@ -227,8 +226,9 @@ if __name__ == "__main__":
 
     
 
-    avg_tgs1 = sum(tgs1[200:300]) / 100
-    avg_tgs2 = sum(tgs2[200:300]) / 100
+    window1, window2 = tgs1[200:300], tgs2[200:300]
+    avg_tgs1 = sum(window1) / len(window1) if window1 else None
+    avg_tgs2 = sum(window2) / len(window2) if window2 else None
 
 
     print(f'exp avg tgs: {avg_tgs1}, base avg tgs: {avg_tgs2}')

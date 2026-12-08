@@ -8,6 +8,11 @@ from collections import OrderedDict
 import numpy as np
 import matplotlib.pyplot as plt
 
+if __package__:
+    from .loss_alignment import common_iterations
+else:
+    from loss_alignment import common_iterations
+
 
 def _process_logs(logs):
     # loss_dict = OrderedDict()
@@ -23,8 +28,9 @@ def _process_logs(logs):
             continue
         iteration = int(log_split[1].split("/")[0].strip())
         for k,v in need_keys.items():
-            extract_value = float(log_split[1].split(k)[1].split("|")[0].strip())
-            res[v][iteration] = extract_value
+            if k in log_split[1]:
+                extract_value = float(log_split[1].split(k, 1)[1].split("|", 1)[0].strip())
+                res[v][iteration] = extract_value
     return res
 
 
@@ -38,20 +44,18 @@ def _load_local_file(base_dir, file):
 def stat(cuda_info, musa_info):
     cuda, cuda_lr = cuda_info["lm_loss"], cuda_info["lr"]
     musa, musa_lr = musa_info["lm_loss"], musa_info["lr"]
-    c_ks = len(cuda.keys())
-    m_ks = len(musa.keys())
-    ks = cuda.keys() if c_ks < m_ks else musa.keys()
+    ks = common_iterations(cuda, musa, cuda_lr, musa_lr, limit=STEPS)
     x_axis, c_axis, m_axis, diff_ratios = [], [], [], []
     c_lr, m_lr = [], []
 
     # ==== stat ====
-    for i, k in enumerate(ks):
-        if STEPS > 9000 and i >= STEPS:
-            break
+    for k in ks:
         x_axis.append(int(k) - 1) # iter
         c_loss = cuda[k]
         m_loss = musa[k]
-        diff_ratio = abs(m_loss - c_loss) / c_loss * 100
+        if c_loss == 0:
+            raise ValueError(f"Zero CUDA reference loss at iteration {k}")
+        diff_ratio = abs(m_loss - c_loss) / abs(c_loss) * 100
         c_axis.append(c_loss)
         m_axis.append(m_loss)
         diff_ratios.append(diff_ratio)
