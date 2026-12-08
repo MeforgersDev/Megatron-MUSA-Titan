@@ -14,13 +14,12 @@ class MemMonitor:
         self.only_print_allocated_diff = only_print_allocated_diff
 
     def __enter__(self):
-        MemMonitor.depth += 1
         self.memory_allocated_before = torch.musa.memory_allocated()
         self.memory_reserved_before = torch.musa.memory_reserved()
         self.max_memory_allocated_before = torch.musa.max_memory_allocated()
         self.max_memory_reserved_before = torch.musa.max_memory_reserved() 
         self.gmi_memory_before = get_current_gpu_gmi_usage()
-        str_tabs = "    " * (MemMonitor.depth - 1)
+        str_tabs = "    " * MemMonitor.depth
         print(str_tabs + self.tensor_name + " start:")
         print(str_tabs + "  GMI memory before(MiB):", self.gmi_memory_before)
         
@@ -32,14 +31,16 @@ class MemMonitor:
         else:
             print(str_tabs + " memory allocated before(MB):", self.memory_allocated_before/(1024*1024))
             pass
+        MemMonitor.depth += 1
 
     def __exit__(self, exc_type, exc_value, exc_traceback):
+        MemMonitor.depth -= 1
         memory_allocated_after = torch.musa.memory_allocated()
         memory_reserved_after = torch.musa.memory_reserved()
         max_memory_allocated_after = torch.musa.max_memory_allocated()
         max_memory_reserved_after = torch.musa.max_memory_reserved()
         gmi_memory_after = get_current_gpu_gmi_usage()
-        str_tabs = "    " * (MemMonitor.depth - 1)
+        str_tabs = "    " * MemMonitor.depth
         print(str_tabs + self.tensor_name + " end.")
         print(str_tabs + "  GMI memory after(MiB):", gmi_memory_after)
         if self.gmi_memory_before is not None and gmi_memory_after is not None:
@@ -62,7 +63,6 @@ class MemMonitor:
             print(str_tabs + "  max memory reserved diff(MB):", (max_memory_reserved_after - self.max_memory_reserved_before)/(1024*1024))
         # print("end " + self.tensor_name + " memory")
         print("")
-        MemMonitor.depth -= 1
         
 def show_tensor_memory(tensor, tensor_name=""):
     str_tabs = "    " * (MemMonitor.depth - 1)
