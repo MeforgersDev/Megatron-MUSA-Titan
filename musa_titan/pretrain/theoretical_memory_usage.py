@@ -32,13 +32,27 @@ def compute_weight_and_optimizer_memory(args, verbose=False):
 
     # MoE or Dense
     num_experts = 0 if args.num_experts is None else args.num_experts
-    shared_expert_ffn_hidden_size = 0 if args.moe_shared_expert_intermediate_size else args.moe_shared_expert_intermediate_size
-    num_shared_expert = args.moe_shared_expert_intermediate_size // args.moe_ffn_hidden_size
-    num_moe_layer = 0 if args.moe_layer_freq is None else len(args.moe_layer_freq)
+    if num_experts:
+        freq = args.moe_layer_freq
+        if isinstance(freq, int) and freq > 0:
+            num_moe_layer = sum(i % freq == 0 for i in range(args.num_layers))
+        elif isinstance(freq, list) and len(freq) == args.num_layers and all(
+            value in (0, 1) for value in freq
+        ):
+            num_moe_layer = sum(freq)
+        else:
+            raise ValueError(f"Invalid MoE layer frequency: {freq!r}")
+        moe_ffn_hidden_size = args.moe_ffn_hidden_size
+        shared_expert_ffn_hidden_size = args.moe_shared_expert_intermediate_size or 0
+    else:
+        num_moe_layer = 0
+        moe_ffn_hidden_size = 0
+        shared_expert_ffn_hidden_size = 0
     num_dense_layer = args.num_layers - num_moe_layer
     mlp_multiplier_dense = num_dense_layer * args.ffn_hidden_size
-    mlp_multiplier_moe =  num_moe_layer * num_experts * args.moe_ffn_hidden_size 
-    mlp_multiplier_shared_expert = num_moe_layer * num_shared_expert * shared_expert_ffn_hidden_size
+    mlp_multiplier_moe = num_moe_layer * num_experts * moe_ffn_hidden_size
+    # The configured shared intermediate width already includes all shared experts.
+    mlp_multiplier_shared_expert = num_moe_layer * shared_expert_ffn_hidden_size
     mlp_multiplier = (mlp_multiplier_dense + mlp_multiplier_moe + mlp_multiplier_shared_expert) /args.num_layers/args.hidden_size
 
     num_parameters_in_transformer_layers = (
@@ -52,14 +66,20 @@ def compute_weight_and_optimizer_memory(args, verbose=False):
             # MLP.
             # + ((args.ffn_hidden_size / args.hidden_size) * num_experts * gated_linear_multiplier)
             + mlp_multiplier * gated_linear_multiplier
-            # Router
-            +  num_experts / args.hidden_size * 2
             # Transformer layernorms.
             + (2 / args.hidden_size)
             # Final layernorm.
             + (1 / (args.num_layers * args.hidden_size))
         )
     )
+
+    # Router weights exist only in MoE layers.
+    router_params = num_experts * (
+        args.hidden_size + int(getattr(args, "add_bias_linear", False))
+    )
+    if shared_expert_ffn_hidden_size and getattr(args, "moe_shared_expert_gate", False):
+        router_params += args.hidden_size
+    num_parameters_in_transformer_layers += num_moe_layer * router_params
 
     embedding_size = args.hidden_size * args.padded_vocab_size
     if args.untie_embeddings_and_output_weights:
