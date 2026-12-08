@@ -358,15 +358,14 @@ def get_max_gpu0_to_7_mem_usage():
 
 
 def get_current_gpu_gmi_usage():
-    """Return the current process's GPU memory usage reported by mthreads-gmi, in MiB."""
+    """Return GMI memory usage for the currently selected GPU, in MiB."""
     try:
-        if torch.distributed.is_available() and torch.distributed.is_initialized():
-            rank = torch.distributed.get_rank()
-            local_world_size = _get_current_local_world_size() or 8
-            local_gpu_idx = rank % local_world_size
-        else:
-            local_gpu_idx = int(torch.musa.current_device())
+        # Allocator statistics are also reported for the selected device.
+        # A distributed rank need not match the device selected by the worker.
+        local_gpu_idx = int(torch.musa.current_device())
     except Exception:
+        return None
+    if local_gpu_idx < 0:
         return None
 
     # Translate the local device index back to the physical mthreads-gmi ID when
@@ -375,11 +374,13 @@ def get_current_gpu_gmi_usage():
         visible_devices = os.getenv(env_name)
         if visible_devices is None:
             continue
-        device_ids = [device.strip() for device in visible_devices.split(",") if device.strip()]
-        if 0 <= local_gpu_idx < len(device_ids) and device_ids[local_gpu_idx].isdigit():
-            gpu_id = int(device_ids[local_gpu_idx])
-        else:
-            gpu_id = local_gpu_idx
+        device_ids = [device.strip() for device in visible_devices.split(",")]
+        if local_gpu_idx >= len(device_ids) or not all(
+            re.fullmatch(r"[0-9]+", device_id) for device_id in device_ids
+        ):
+            # GMI reports numeric physical IDs; do not guess for unknown masks.
+            return None
+        gpu_id = int(device_ids[local_gpu_idx])
         break
     else:
         gpu_id = local_gpu_idx
