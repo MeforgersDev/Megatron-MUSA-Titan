@@ -22,7 +22,6 @@ from megatron.core.pipeline_parallel.schedules import (
     backward_step,
     get_tensor_shapes,
 )
-from megatron.core.num_microbatches_calculator import get_num_microbatches
 from . import auto_schedule
 from .weight_grad_store import WeightGradStore
 
@@ -228,6 +227,7 @@ class ZeroBubbleScheduler:
         self._reset()
 
         self.schedules = None
+        self._schedule_key = None
         self.send_tensor_shapes = None
         self.recv_tensor_shapes = None
         self.config = None
@@ -266,11 +266,14 @@ class ZeroBubbleScheduler:
         }
 
     def get_schedules(self):
-        if self.schedules is None:
-            # bootstrap_p2p_communication(self.config)
+        world_size = parallel_state.get_pipeline_model_parallel_world_size()
+        rank = parallel_state.get_pipeline_model_parallel_rank()
+        key = (world_size, rank, self.num_microbatches)
+        if self.schedules is None or self._schedule_key != key:
             self.schedules = auto_schedule.auto_schedule(
-                parallel_state.get_pipeline_model_parallel_world_size(),
-                get_num_microbatches())[parallel_state.get_pipeline_model_parallel_rank()]
+                world_size, self.num_microbatches
+            )[rank]
+            self._schedule_key = key
 
         return self.schedules
 
