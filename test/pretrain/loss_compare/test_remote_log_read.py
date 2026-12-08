@@ -30,7 +30,9 @@ class RemoteLogReadTest(unittest.TestCase):
             "matplotlib": ModuleType("matplotlib"),
             "matplotlib.pyplot": ModuleType("matplotlib.pyplot"),
         }
-        with patch.dict(sys.modules, modules):
+        with patch.dict(sys.modules, modules), patch.object(
+            sys, "path", [str(SOURCE.parent), *sys.path]
+        ):
             helpers = runpy.run_path(str(SOURCE))
         load = helpers["_load_remote_file"]
         load.__globals__["_process_logs"] = Mock(return_value=("loss", "lr"))
