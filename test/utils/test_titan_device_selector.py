@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "musa_titan" / "__init__.py"
+SOURCE = Path(__file__).resolve().parents[2] / "musa_titan" / "__init__.py"
 DCP_MODULE = "torch.distributed.checkpoint.filesystem"
 
 

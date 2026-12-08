@@ -6,7 +6,7 @@ import ast
 from pathlib import Path
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 RL_ROOT = REPO_ROOT / "musa_titan" / "rl"
 
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 helpers = runpy.run_path(str(ROOT / "musa_titan/utils/patching.py"))
 replace_attr = helpers["replace_attr"]
 replace_source_fragment = helpers["replace_source_fragment"]
