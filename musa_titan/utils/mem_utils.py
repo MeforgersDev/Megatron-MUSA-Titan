@@ -329,9 +329,21 @@ def print_node_cpu_memory_usage_on_local_rank0(*args, **kwargs):
     return print_8gpu_node_cpu_memory_usage_on_local_rank0(*args, **kwargs)
 
     
+def _query_gmi_output():
+    """Return GMI output, or None if this diagnostic is unavailable."""
+    try:
+        result = subprocess.run(
+            ["mthreads-gmi"], capture_output=True, text=True, timeout=5
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
 def get_max_gpu0_to_7_mem_usage():
-    result = subprocess.run(["bash", "-c", "mthreads-gmi"], capture_output=True, text=True)
-    output = result.stdout
+    output = _query_gmi_output()
+    if output is None:
+        return None, None
 
     # 匹配所有 “数字MiB(” 模式
     pattern = re.compile(r"(\d+)MiB\(")
@@ -384,15 +396,12 @@ def get_current_gpu_gmi_usage():
     else:
         gpu_id = local_gpu_idx
 
-    try:
-        result = subprocess.run(["mthreads-gmi"], capture_output=True, text=True)
-    except OSError:
-        return None
-    if result.returncode != 0:
+    output = _query_gmi_output()
+    if output is None:
         return None
 
     pattern = re.compile(r"(?m)^\s*(\d+)\s+.*?(\d+)MiB\(")
-    for match_gpu_id, usage in pattern.findall(result.stdout):
+    for match_gpu_id, usage in pattern.findall(output):
         if int(match_gpu_id) == gpu_id:
             return float(usage)
     return None
