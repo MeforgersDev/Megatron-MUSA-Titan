@@ -30,18 +30,15 @@ def _load_remote_file(host, user, port=None, file_path=""):
     private_key_file = os.path.expanduser('~/.ssh/id_rsa')
     mykey = paramiko.RSAKey.from_private_key_file(private_key_file)
     # setting client
-    s = paramiko.SSHClient()
-    s.load_system_host_keys()
-    s.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    # connect
-    port = port if port else 22
-    s.connect(host, port, user, pkey=mykey, timeout=200)
-    # read remote file
-    cmd = f'cat {file_path}'
-    stdin, stdout, stderr = s.exec_command(cmd)
-
-    output = stdout.read().decode()
-    s.close()
+    with paramiko.SSHClient() as s:
+        s.load_system_host_keys()
+        s.set_missing_host_key_policy(paramiko.RejectPolicy())
+        port = port if port else 22
+        s.connect(host, port, user, pkey=mykey, timeout=200)
+        # Treat the remote path as a filename rather than a shell command.
+        with s.open_sftp() as sftp:
+            with sftp.open(file_path, "rb") as remote_file:
+                output = remote_file.read().decode()
     loss, lr = _process_logs(output)
     return loss, lr
 
