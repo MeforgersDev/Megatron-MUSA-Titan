@@ -64,8 +64,13 @@ def _get_update_weight_master_port(args: Namespace, group_name: str, consecutive
     base = getattr(args, "update_weight_master_port_base", 23000)
     stride = getattr(args, "update_weight_master_port_stride", 100)
     retries = getattr(args, "update_weight_master_port_retries", 100)
+    if not all(isinstance(value, int) and not isinstance(value, bool) and value > 0
+               for value in (base, stride, retries, consecutive)):
+        raise ValueError(f"Invalid update-weight port config for {group_name}: base={base}, stride={stride}, retries={retries}, consecutive={consecutive}")
     start_port = base + _get_update_weight_group_index(group_name) * stride
-    scan_window = min(retries, stride)
+    if start_port > 65535:
+        raise ValueError(f"Update-weight start port for {group_name} exceeds 65535: {start_port}")
+    scan_window = min(retries, stride, 65536 - start_port)
     if scan_window < consecutive:
         raise RuntimeError(f"Invalid update-weight port config for {group_name}: base={base}, stride={stride}, retries={retries}, consecutive={consecutive}")
     for master_port in range(start_port, start_port + scan_window - consecutive + 1):
