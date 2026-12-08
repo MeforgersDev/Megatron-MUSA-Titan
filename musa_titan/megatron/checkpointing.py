@@ -29,11 +29,11 @@ def save_checkpoint(iteration, model, optimizer, opt_param_scheduler,
   args = get_args()
   if args.use_distributed_optimizer and not args.no_save_optim:
     dlrover_save_checkpoint_dist(iteration, model, optimizer,
-                                 opt_param_scheduler, 0,
+                                 opt_param_scheduler, num_floating_point_operations_so_far,
                                  preprocess_common_state_dict_fn)
   else:
     dlrover_save_checkpoint(iteration, model, optimizer,
-                            opt_param_scheduler, 0)
+                            opt_param_scheduler, num_floating_point_operations_so_far)
 
 def load_checkpoint(model, optimizer, opt_param_scheduler,
                     load_arg='load', strict=True,
