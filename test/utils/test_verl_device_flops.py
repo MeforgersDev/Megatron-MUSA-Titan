@@ -15,6 +15,7 @@ SOURCE = Path(__file__).resolve().parents[2] / "musa_titan/rl/verl_musa/device_f
 class DeviceFlopsTest(unittest.TestCase):
     def setUp(self):
         self.original = Mock(return_value=123.0)
+        self.original._verl_musa_hook = False
         counter = SimpleNamespace(get_device_flops=self.original, __file__=str(SOURCE))
         verl_utils = ModuleType("verl.utils")
         verl_utils.flops_counter = counter
